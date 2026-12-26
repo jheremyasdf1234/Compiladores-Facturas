@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compilador de Facturas Digitales</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- pdf-lib para unir PDFs y crear portada/índice -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <!-- pdf.js para leer y extraer texto de cada factura -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        nivea: {
+                            DEFAULT: '#003399',
+                            dark: '#002673',
+                            light: '#0044aa',
+                            soft: '#e6ecf7'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f4f6f9; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .drag-active {
+            border-color: #003399 !important;
+            background-color: #e6ecf7 !important;
+            transform: scale(1.01);
+        }
+        .table-input {
+            width: 100%;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 4px 6px;
+            font-size: 0.8125rem;
+            transition: all 0.15s ease;
+        }
+        .table-input:hover {
+            border-color: #cbd5e1;
+            background: #f8fafc;
+        }
+        .table-input:focus {
+            outline: none;
+            border-color: #003399;
+            background: #ffffff;
+            box-shadow: 0 0 0 2px rgba(0, 51, 153, 0.12);
+        }
+    </style>
+</head>
+<body class="text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Header Corporativo Azul Nivea -->
+    <header class="bg-nivea text-white shadow-lg sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/15 p-2.5 rounded-xl backdrop-blur-sm border border-white/20">
+                    <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold tracking-tight">Compilador de Facturas Digitales</h1>
+                    <p class="text-xs sm:text-sm text-blue-100">Extrae datos, arma tu índice detallado y une tus PDFs en un solo archivo</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 bg-white/10 border border-white/20 px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium self-start sm:self-auto">
+                <svg class="w-4 h-4 text-emerald-300 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                </svg>
+                <span>100% Local y Privado · Sin subidas</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notificaciones Toast -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Resumen Superior en Vivo -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-nivea-soft text-nivea flex items-center justify-center flex-shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                </div>
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Facturas</p>
+                    <p id="summary-count" class="text-2xl font-extrabold text-nivea">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </div>
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Acumulado</p>
+                    <p id="summary-total" class="text-2xl font-extrabold text-emerald-700">Bs. 0.00</p>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                </div>
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Por Revisar</p>
+                    <p id="summary-review" class="text-2xl font-extrabold text-amber-600">0</p>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center flex-shrink-0">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+                </div>
+                <div>
+                    <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Peso Estimado</p>
+                    <p id="summary-size" class="text-2xl font-extrabold text-slate-700">0 MB</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Configuración y Carga -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Panel de Datos del Período y Acciones -->
+            <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-4">
+                <h2 class="text-base font-bold text-slate-900 pb-2 border-b border-slate-100 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-lg bg-nivea-soft text-nivea text-xs font-bold flex items-center justify-center">1</span>
+                    Datos del Índice y Portada
+                </h2>
+
+                <div class="space-y-3">
+                    <div>
+                        <label for="empresa" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Empresa / Razón Social</label>
+                        <input type="text" id="empresa" value="CONSTUMAT IMPORTACIONES"
+                            class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-nivea focus:border-nivea outline-none">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="mes" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Mes / Período</label>
+                            <select id="mes" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-nivea outline-none">
+                                <option>Enero</option><option>Febrero</option><option>Marzo</option><option>Abril</option>
+                                <option>Mayo</option><option>Junio</option><option>Julio</option><option>Agosto</option>
+                                <option>Septiembre</option><option>Octubre</option><option>Noviembre</option><option>Diciembre</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="anio" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Año</label>
+                            <input type="number" id="anio" min="2020" max="2035" value="2026"
+                                class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-nivea outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Botón Principal -->
+                <div class="pt-3 border-t border-slate-100 space-y-3">
+                    <button id="btn-merge" disabled
+                        class="w-full py-3.5 px-4 bg-nivea hover:bg-nivea-light disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold rounded-xl shadow-md transition flex items-center justify-center gap-2 text-sm">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Unir y descargar PDF</span>
+                    </button>
+
+                    <!-- Descarga Manual (aparece al finalizar) -->
+                    <div id="manual-download-box" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center space-y-2">
+                        <p class="text-xs font-semibold text-emerald-800">¡PDF unido con éxito!</p>
+                        <a id="manual-download-link" href="#" download="Facturas.pdf"
+                            class="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition shadow-sm">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                            Descargar archivo manualmente
+                        </a>
+                    </div>
+
+                    <!-- Barra de progreso -->
+                    <div id="progress-box" class="hidden space-y-1.5">
+                        <div class="flex justify-between text-xs font-semibold text-nivea">
+                            <span id="progress-label">Procesando...</span>
+                            <span id="progress-pct">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+                            <div id="progress-bar" class="bg-nivea h-2.5 rounded-full transition-all duration-150" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Exportar CSV -->
+                    <button id="btn-csv" disabled
+                        class="w-full py-2.5 px-3 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 border border-slate-300 font-semibold rounded-xl text-xs transition flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                        <span>Exportar Índice a CSV / Excel</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Zona de Carga Drag & Drop -->
+            <div class="lg:col-span-8 flex flex-col">
+                <div id="drop-zone" class="flex-grow bg-white border-2 border-dashed border-slate-300 rounded-2xl p-6 sm:p-10 text-center transition duration-200 hover:border-nivea cursor-pointer shadow-sm flex flex-col items-center justify-center">
+                    <input type="file" id="file-input" accept="application/pdf,.pdf" multiple class="hidden">
+                    <input type="file" id="folder-input" webkitdirectory directory multiple class="hidden">
+
+                    <div class="w-16 h-16 bg-nivea-soft text-nivea rounded-2xl flex items-center justify-center mb-4">
+                        <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                        </svg>
+                    </div>
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-900">Arrastra y suelta tus facturas PDF aquí</h3>
+                    <p class="text-sm text-slate-500 mt-1 mb-6 max-w-md">
+                        Al cargarlas, el sistema leerá automáticamente el <strong>N° de factura, fecha, cliente y monto total</strong> para armar tu índice.
+                    </p>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <button type="button" id="btn-select-files" class="px-5 py-2.5 bg-nivea hover:bg-nivea-light text-white text-sm font-semibold rounded-xl shadow transition">
+                            Seleccionar Archivos PDF
+                        </button>
+                        <button type="button" id="btn-select-folder" class="px-5 py-2.5 bg-white hover:bg-slate-50 text-nivea border border-nivea/30 text-sm font-semibold rounded-xl transition">
+                            Seleccionar Carpeta Completa
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabla de Vista Previa Editable -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <h3 class="text-base font-bold text-slate-900">Índice de Facturas (Editable)</h3>
+                    <span id="badge-count" class="bg-nivea text-white text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="text" id="search-input" placeholder="Buscar factura o cliente..."
+                        class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs sm:text-sm bg-white focus:ring-2 focus:ring-nivea outline-none">
+                    <select id="sort-select" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs sm:text-sm bg-white focus:ring-2 focus:ring-nivea outline-none">
+                        <option value="invoice-asc">Ordenar: N° Factura (Asc)</option>
+                        <option value="invoice-desc">Ordenar: N° Factura (Desc)</option>
+                        <option value="date-asc">Ordenar: Fecha (Antigua → Reciente)</option>
+                        <option value="date-desc">Ordenar: Fecha (Reciente → Antigua)</option>
+                        <option value="name-asc">Ordenar: Nombre de Archivo</option>
+                    </select>
+                    <button id="btn-clear" class="hidden px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg transition">
+                        Limpiar todo
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[520px]">
+                <table class="w-full text-left border-collapse min-w-[780px]">
+                    <thead class="bg-slate-100 text-slate-600 text-[11px] uppercase tracking-wider sticky top-0 z-10 border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-3 text-center w-12">#</th>
+                            <th class="py-3 px-3 w-44">Archivo</th>
+                            <th class="py-3 px-3 w-28">N° Factura</th>
+                            <th class="py-3 px-3 w-28">Fecha</th>
+                            <th class="py-3 px-3">Cliente / Razón Social</th>
+                            <th class="py-3 px-3 w-32 text-right">Monto (Bs.)</th>
+                            <th class="py-3 px-3 text-center w-24">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="invoice-tbody" class="divide-y divide-slate-100 text-sm">
+                        <tr id="empty-row">
+                            <td colspan="7" class="py-16 text-center text-slate-400">
+                                Aún no hay facturas cargadas. Arrastra tus PDFs arriba para comenzar la extracción automática.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 px-4">
+        Compilador de Facturas Digitales · Procesamiento 100% local en tu navegador · Compatible con facturas digitales de Bolivia / SIAT.
+    </footer>
+
+    <script>
+        // Estado global
+        let invoices = [];
+        let isBusy = false;
+        let currentBlobUrl = null;
+
+        // Referencias DOM
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const folderInput = document.getElementById('folder-input');
+        const btnSelectFiles = document.getElementById('btn-select-files');
+        const btnSelectFolder = document.getElementById('btn-select-folder');
+        const tbody = document.getElementById('invoice-tbody');
+        const emptyRow = document.getElementById('empty-row');
+        const searchInput = document.getElementById('search-input');
+        const sortSelect = document.getElementById('sort-select');
+        const btnClear = document.getElementById('btn-clear');
+
+        const inputEmpresa = document.getElementById('empresa');
+        const selectMes = document.getElementById('mes');
+        const inputAnio = document.getElementById('anio');
+
+        const summaryCount = document.getElementById('summary-count');
+        const summaryTotal = document.getElementById('summary-total');
+        const summaryReview = document.getElementById('summary-review');
+        const summarySize = document.getElementById('summary-size');
+        const badgeCount = document.getElementById('badge-count');
+
+        const btnMerge = document.getElementById('btn-merge');
+        const btnCsv = document.getElementById('btn-csv');
+        const progressBox = document.getElementById('progress-box');
+        const progressLabel = document.getElementById('progress-label');
+        const progressPct = document.getElementById('progress-pct');
+        const progressBar = document.getElementById('progress-bar');
+
+        const manualDownloadBox = document.getElementById('manual-download-box');
+        const manualDownloadLink = document.getElementById('manual-download-link');
+
+        // Inicializar fecha actual
+        (function init() {
+            const months = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+            const now = new Date();
+            selectMes.value = months[now.getMonth()];
+            inputAnio.value = now.getFullYear();
+        })();
+
+        // Utilidades
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = { info: 'bg-slate-900', success: 'bg-emerald-600', warning: 'bg-amber-500', error: 'bg-red-600' };
+            el.className = `${colors[type] || colors.info} text-white px-4 py-3 rounded-xl shadow-xl text-sm font-medium pointer-events-auto transition-all duration-300 opacity-0 translate-y-2`;
+            el.textContent = msg;
+            container.appendChild(el);
+            requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+            setTimeout(() => {
+                el.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => el.remove(), 300);
+            }, 4000);
+        }
+
+        function formatMoney(num) {
+            const val = Number(num) || 0;
+            return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function parseMoney(str) {
+            if (!str) return 0;
+            let s = String(str).replace(/[^\d.,-]/g, '').trim();
+            if (!s) return 0;
+            // Manejar formato 1.234,56 o 1,234.56
+            if (s.includes(',') && s.includes('.')) {
+                if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+                    s = s.replace(/\./g, '').replace(',', '.');
+                } else {
+                    s = s.replace(/,/g, '');
+                }
+            } else if (s.includes(',')) {
+                const parts = s.split(',');
+                if (parts[parts.length - 1].length === 2) {
+                    s = s.replace(/\./g, '').replace(',', '.');
+                } else {
+                    s = s.replace(/,/g, '');
+                }
+            }
+            const parsed = parseFloat(s);
+            return isNaN(parsed) ? 0 : parsed;
+        }
+
+        function formatBytes(bytes) {
+            const mb = bytes / (1024 * 1024);
+            return mb < 0.01 && bytes > 0 ? (bytes / 1024).toFixed(1) + ' KB' : mb.toFixed(1) + ' MB';
+        }
+
+        function getOutputFilename() {
+            const emp = (inputEmpresa.value.trim() || 'Empresa').normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, '_');
+            return `Facturas_${emp}_${selectMes.value}_${inputAnio.value}.pdf`;
+        }
+
+        function safePdfText(str) {
+            return String(str || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+        }
+
+        // Extraer texto de un archivo PDF usando pdf.js
+        async function extractTextFromPdf(file) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                let fullText = '';
+                const pagesToRead = Math.min(pdf.numPages, 2); // Normalmente los datos están en pág. 1 o 2
+                for (let p = 1; p <= pagesToRead; p++) {
+                    const page = await pdf.getPage(p);
+                    const content = await page.getTextContent();
+                    fullText += content.items.map(it => it.str).join(' ') + '\n';
+                }
+                return fullText;
+            } catch (e) {
+                console.warn('No se pudo leer texto de', file.name, e);
+                return '';
+            }
+        }
+
+        // Expresiones regulares inteligentes para Facturas Digitales / SIAT Bolivia
+        function parseInvoiceData(text, filename) {
+            const clean = text.replace(/\s+/g, ' ').trim();
+
+            // 1. Número de Factura
+            let number = 'Revisar';
+            const numMatch =
+                clean.match(/(?:N°\s*DE\s*FACTURA|FACTURA\s*N[°ºo.]*|NRO\.?\s*FACTURA|N[°º]\s*FACTURA)\s*[:\-]?\s*(\d{1,12})/i) ||
+                clean.match(/FACTURA\s*(?:ORIGINAL|ELECTR[OÓ]NICA)?\s*(?:N[°ºo.]*|NRO\.?)\s*[:\-]?\s*(\d{1,12})/i) ||
+                clean.match(/(?:^|\s)N[°º]\s*[:\-]?\s*(\d{1,10})(?:\s|$)/i) ||
+                filename.match(/(?:fac|fact|factura|nro)[_\-\s]*(\d+)/i);
+            if (numMatch && numMatch[1]) {
+                number = numMatch[1].trim();
+            }
+
+            // 2. Fecha (DD/MM/YYYY o DD-MM-YYYY)
+            let date = 'Revisar';
+            const dateMatch =
+                clean.match(/(?:FECHA(?:\s*DE\s*EMISI[OÓ]N)?|EMISI[OÓ]N)\s*[:\-]?\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i) ||
+                clean.match(/(\d{2}[\/\-]\d{2}[\/\-]\d{4})/);
+            if (dateMatch && dateMatch[1]) {
+                date = dateMatch[1].replace(/-/g, '/');
+            }
+
+            // 3. Cliente / Razón Social
+            let client = 'Revisar';
+            const clientMatch = clean.match(/(?:NOMBRE\s*\/?\s*RAZ[OÓ]N\s*SOCIAL|RAZ[OÓ]N\s*SOCIAL|SEÑOR\(ES\)|CLIENTE)\s*[:\-]?\s*([A-ZÁÉÍÓÚÑa-záéíóúñ0-9\.\,\&\-\s]{2,55}?)(?=\s*(?:NIT|CI|CEX|C\.I\.|FECHA|C[OÓ]DIGO|LUGAR|PERIODO|N[°º]|DETALLE|CANTIDAD|DESCRIPCI[OÓ]N|COD\.|$))/i);
+            if (clientMatch && clientMatch[1]) {
+                client = clientMatch[1].trim().replace(/\s+/g, ' ');
+                if (client.length < 2) client = 'Revisar';
+            }
+
+            // 4. Monto Total (Bs.)
+            let amount = 0;
+            const amountMatch =
+                clean.match(/(?:IMPORTE\s*TOTAL(?:\s*A\s*PAGAR)?|TOTAL\s*A\s*PAGAR|TOTAL\s*FACTURA|TOTAL\s*BS\.?|MONTO\s*TOTAL)\s*[:\-]?\s*(?:BS\.?)?\s*([\d.,]+)/i) ||
+                clean.match(/(?:^|\s)TOTAL\s*(?:BS\.?)?\s*[:\-]?\s*([\d,]+\.\d{2})/i) ||
+                clean.match(/BS\.?\s*([\d,]+\.\d{2})/i);
+            if (amountMatch && amountMatch[1]) {
+                amount = parseMoney(amountMatch[1]);
+            }
+
+            return { number, date, client, amount };
+        }
+
+        // Procesar carga de múltiples archivos con barra de progreso
+        async function handleFiles(fileList) {
+            const pdfs = Array.from(fileList).filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+            if (pdfs.length === 0) {
+                showToast('No se encontraron archivos PDF válidos.', 'warning');
+                return;
+            }
+
+            isBusy = true;
+            btnMerge.disabled = true;
+            progressBox.classList.remove('hidden');
+            manualDownloadBox.classList.add('hidden');
+
+            for (let i = 0; i < pdfs.length; i++) {
+                const file = pdfs[i];
+                const pct = Math.round(((i + 1) / pdfs.length) * 100);
+                progressLabel.textContent = `Leyendo factura ${i + 1} de ${pdfs.length}...`;
+                progressPct.textContent = `${pct}%`;
+                progressBar.style.width = `${pct}%`;
+
+                const text = await extractTextFromPdf(file);
+                const parsed = parseInvoiceData(text, file.name);
+
+                invoices.push({
+                    id: Math.random().toString(36).substring(2) + Date.now() + i,
+                    file: file,
+                    fileName: file.name,
+                    size: file.size,
+                    number: parsed.number,
+                    date: parsed.date,
+                    client: parsed.client,
+                    amount: parsed.amount
+                });
+
+                if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));
+            }
+
+            progressBox.classList.add('hidden');
+            isBusy = false;
+            sortInvoices();
+            showToast(`Se cargaron y analizaron ${pdfs.length} factura(s).`, 'success');
+        }
+
+        // Ordenar facturas
+        function sortInvoices() {
+            const mode = sortSelect.value;
+            const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+            invoices.sort((a, b) => {
+                if (mode === 'invoice-asc') return collator.compare(a.number, b.number);
+                if (mode === 'invoice-desc') return collator.compare(b.number, a.number);
+                if (mode === 'name-asc') return collator.compare(a.fileName, b.fileName);
+                if (mode === 'date-asc' || mode === 'date-desc') {
+                    const da = parseDateSortable(a.date);
+                    const db = parseDateSortable(b.date);
+                    return mode === 'date-asc' ? da - db : db - da;
+                }
+                return 0;
+            });
+            renderTable();
+        }
+
+        function parseDateSortable(str) {
+            const m = String(str).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+            if (!m) return 0;
+            const y = m[3].length === 2 ? '20' + m[3] : m[3];
+            return new Date(`${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`).getTime() || 0;
+        }
+
+        // Actualizar métricas superiores
+        function updateSummary() {
+            const totalCount = invoices.length;
+            const totalAmount = invoices.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+            const totalBytes = invoices.reduce((sum, it) => sum + it.size, 0);
+            const reviewCount = invoices.filter(it =>
+                it.number === 'Revisar' || it.date === 'Revisar' || it.client === 'Revisar' || (Number(it.amount) || 0) <= 0
+            ).length;
+
+            summaryCount.textContent = totalCount;
+            badgeCount.textContent = totalCount;
+            summaryTotal.textContent = `Bs. ${formatMoney(totalAmount)}`;
+            summaryReview.textContent = reviewCount;
+            summarySize.textContent = formatBytes(totalBytes);
+
+            btnMerge.disabled = totalCount === 0 || isBusy;
+            btnCsv.disabled = totalCount === 0;
+            btnClear.classList.toggle('hidden', totalCount === 0);
+        }
+
+        // Renderizar tabla editable
+        function renderTable() {
+            updateSummary();
+            const q = searchInput.value.trim().toLowerCase();
+
+            if (invoices.length === 0) {
+                tbody.innerHTML = '';
+                tbody.appendChild(emptyRow);
+                return;
+            }
+
+            const frag = document.createDocumentFragment();
+            invoices.forEach((item, idx) => {
+                if (q && !`${item.fileName} ${item.number} ${item.client}`.toLowerCase().includes(q)) return;
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-blue-50/40 transition';
+
+                const numClass = item.number === 'Revisar' ? 'text-amber-600 font-semibold' : 'text-slate-800 font-medium';
+                const dateClass = item.date === 'Revisar' ? 'text-amber-600' : 'text-slate-700';
+                const clientClass = item.client === 'Revisar' ? 'text-amber-600' : 'text-slate-800';
+                const amtClass = (Number(item.amount) || 0) <= 0 ? 'text-amber-600' : 'text-emerald-700 font-bold';
+
+                tr.innerHTML = `
+                    <td class="py-2 px-3 text-center text-xs font-bold text-slate-400">${idx + 1}</td>
+                    <td class="py-2 px-3 text-xs text-slate-500 max-w-[170px] truncate" title="${item.fileName}">${item.fileName}</td>
+                    <td class="py-1.5 px-2">
+                        <input type="text" class="table-input ${numClass}" value="${item.number.replace(/"/g, '&quot;')}" onchange="updateField(${idx}, 'number', this.value)">
+                    </td>
+                    <td class="py-1.5 px-2">
+                        <input type="text" class="table-input ${dateClass}" value="${item.date.replace(/"/g, '&quot;')}" onchange="updateField(${idx}, 'date', this.value)">
+                    </td>
+                    <td class="py-1.5 px-2">
+                        <input type="text" class="table-input ${clientClass}" value="${item.client.replace(/"/g, '&quot;')}" onchange="updateField(${idx}, 'client', this.value)">
+                    </td>
+                    <td class="py-1.5 px-2">
+                        <input type="number" step="0.01" class="table-input text-right ${amtClass}" value="${Number(item.amount || 0).toFixed(2)}" onchange="updateField(${idx}, 'amount', this.value)">
+                    </td>
+                    <td class="py-2 px-2 text-center whitespace-nowrap">
+                        <button type="button" onclick="moveInvoice(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-nivea disabled:opacity-20" title="Subir">▲</button>
+                        <button type="button" onclick="moveInvoice(${idx}, 1)" ${idx === invoices.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-nivea disabled:opacity-20" title="Bajar">▼</button>
+                        <button type="button" onclick="removeInvoice(${idx})" class="p-1 text-slate-400 hover:text-red-600 font-bold" title="Eliminar">✕</button>
+                    </td>
+                `;
+                frag.appendChild(tr);
+            });
+
+            tbody.innerHTML = '';
+            tbody.appendChild(frag);
+        }
+
+        window.updateField = function(idx, field, value) {
+            if (!invoices[idx]) return;
+            if (field === 'amount') {
+                invoices[idx].amount = parseFloat(value) || 0;
+            } else {
+                invoices[idx][field] = value.trim() || 'Revisar';
+            }
+            updateSummary();
+        };
+
+        window.moveInvoice = function(idx, dir) {
+            const target = idx + dir;
+            if (target < 0 || target >= invoices.length) return;
+            const tmp = invoices[idx];
+            invoices[idx] = invoices[target];
+            invoices[target] = tmp;
+            renderTable();
+        };
+
+        window.removeInvoice = function(idx) {
+            invoices.splice(idx, 1);
+            renderTable();
+        };
+
+        // Exportar a CSV (Excel)
+        function exportCsv() {
+            if (invoices.length === 0) return;
+            const header = ['Item', 'Archivo', 'N° Factura', 'Fecha', 'Cliente / Razon Social', 'Monto (Bs.)'];
+            const rows = invoices.map((it, i) => [
+                i + 1,
+                `"${it.fileName.replace(/"/g, '""')}"`,
+                `"${it.number.replace(/"/g, '""')}"`,
+                `"${it.date.replace(/"/g, '""')}"`,
+                `"${it.client.replace(/"/g, '""')}"`,
+                (Number(it.amount) || 0).toFixed(2)
+            ]);
+            const totalSum = invoices.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+            rows.push(['', '', '', '', '"TOTAL ACUMULADO"', totalSum.toFixed(2)]);
+
+            const csv = '\uFEFF' + [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = getOutputFilename().replace('.pdf', '_Indice.csv');
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast('Índice CSV exportado correctamente.', 'success');
+        }
+
+        // Generar Portada + Índice Detallado paginado en pdf-lib
+        async function buildCoverAndIndex(mergedPdf) {
+            const { StandardFonts, rgb } = PDFLib;
+            const font = await mergedPdf.embedFont(StandardFonts.Helvetica);
+            const fontBold = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
+
+            const nivea = rgb(0, 51/255, 153/255);
+            const dark = rgb(0.12, 0.16, 0.22);
+            const muted = rgb(0.45, 0.5, 0.55);
+            const border = rgb(0.84, 0.87, 0.91);
+            const bgLight = rgb(0.95, 0.97, 0.99);
+
+            const empresa = safePdfText(inputEmpresa.value.trim() || 'CONSTUMAT IMPORTACIONES');
+            const periodo = safePdfText(`${selectMes.value} ${inputAnio.value}`);
+            const fechaGen = safePdfText(new Date().toLocaleDateString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+            const totalSum = invoices.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+
+            const pageW = 612, pageH = 792; // Carta
+
+            // --- PORTADA ---
+            const cover = mergedPdf.addPage([pageW, pageH]);
+            cover.drawRectangle({ x: 0, y: pageH - 160, width: pageW, height: 160, color: nivea });
+            cover.drawText('INDICE DE FACTURAS DIGITALES', { x: 45, y: pageH - 65, size: 13, font: fontBold, color: rgb(0.8, 0.88, 1) });
+            cover.drawText(empresa, { x: 45, y: pageH - 108, size: 24, font: fontBold, color: rgb(1, 1, 1) });
+            cover.drawText(`Periodo: ${periodo}  |  Generado: ${fechaGen}`, { x: 45, y: pageH - 135, size: 12, font: font, color: rgb(0.9, 0.95, 1) });
+
+            // Tarjetas de resumen en la portada
+            cover.drawRectangle({ x: 45, y: pageH - 290, width: 250, height: 90, color: bgLight, borderColor: border, borderWidth: 1 });
+            cover.drawText('CANTIDAD TOTAL DE FACTURAS', { x: 65, y: pageH - 225, size: 9, font: fontBold, color: muted });
+            cover.drawText(`${invoices.length}`, { x: 65, y: pageH - 265, size: 28, font: fontBold, color: nivea });
+
+            cover.drawRectangle({ x: 317, y: pageH - 290, width: 250, height: 90, color: bgLight, borderColor: border, borderWidth: 1 });
+            cover.drawText('MONTO TOTAL ACUMULADO (BS.)', { x: 337, y: pageH - 225, size: 9, font: fontBold, color: muted });
+            cover.drawText(`Bs. ${formatMoney(totalSum)}`, { x: 337, y: pageH - 263, size: 22, font: fontBold, color: rgb(0.05, 0.45, 0.28) });
+
+            cover.drawText('En las siguientes paginas se detalla el indice completo ordenado seguido de cada factura.', {
+                x: 45, y: 60, size: 10, font: font, color: muted
+            });
+
+            // --- PÁGINAS DE ÍNDICE DETALLADO ---
+            const rowsPerPage = 38;
+            const totalPages = Math.ceil(invoices.length / rowsPerPage);
+
+            for (let p = 0; p < totalPages; p++) {
+                const page = mergedPdf.addPage([pageW, pageH]);
+                page.drawText(`INDICE DETALLADO - ${empresa} (${periodo})`, { x: 35, y: pageH - 38, size: 10, font: fontBold, color: nivea });
+                page.drawText(`Pag. ${p + 1} de ${totalPages}`, { x: pageW - 95, y: pageH - 38, size: 9, font: font, color: muted });
+
+                // Encabezado de tabla
+                const headY = pageH - 62;
+                page.drawRectangle({ x: 35, y: headY - 6, width: pageW - 70, height: 20, color: nivea });
+                page.drawText('ITEM', { x: 40, y: headY, size: 7.5, font: fontBold, color: rgb(1,1,1) });
+                page.drawText('N° FACTURA', { x: 72, y: headY, size: 7.5, font: fontBold, color: rgb(1,1,1) });
+                page.drawText('FECHA', { x: 145, y: headY, size: 7.5, font: fontBold, color: rgb(1,1,1) });
+                page.drawText('CLIENTE / RAZON SOCIAL', { x: 215, y: headY, size: 7.5, font: fontBold, color: rgb(1,1,1) });
+                page.drawText('MONTO (BS.)', { x: 505, y: headY, size: 7.5, font: fontBold, color: rgb(1,1,1) });
+
+                let y = headY - 22;
+                const start = p * rowsPerPage;
+                const end = Math.min(start + rowsPerPage, invoices.length);
+
+                for (let i = start; i < end; i++) {
+                    const it = invoices[i];
+                    if (i % 2 === 1) {
+                        page.drawRectangle({ x: 35, y: y - 4, width: pageW - 70, height: 17, color: bgLight });
+                    }
+                    const clientTxt = safePdfText(it.client);
+                    const clientShort = clientTxt.length > 48 ? clientTxt.substring(0, 45) + '...' : clientTxt;
+
+                    page.drawText(String(i + 1), { x: 42, y, size: 7.5, font, color: muted });
+                    page.drawText(safePdfText(it.number).substring(0, 14), { x: 72, y, size: 7.5, font: fontBold, color: dark });
+                    page.drawText(safePdfText(it.date).substring(0, 12), { x: 145, y, size: 7.5, font, color: dark });
+                    page.drawText(clientShort, { x: 215, y, size: 7.5, font, color: dark });
+                    page.drawText(formatMoney(it.amount), { x: 505, y, size: 7.5, font: fontBold, color: dark });
+                    y -= 17;
+                }
+
+                // Total en la última página del índice
+                if (p === totalPages - 1) {
+                    page.drawLine({ start: { x: 35, y: y + 6 }, end: { x: pageW - 35, y: y + 6 }, thickness: 1, color: nivea });
+                    page.drawText(`TOTAL (${invoices.length} FACTURAS):`, { x: 360, y: y - 8, size: 8.5, font: fontBold, color: nivea });
+                    page.drawText(`Bs. ${formatMoney(totalSum)}`, { x: 495, y: y - 8, size: 8.5, font: fontBold, color: rgb(0.05, 0.45, 0.28) });
+                }
+            }
+        }
+
+        // Unir PDFs y habilitar descarga automática + manual
+        async function mergeAndDownload() {
+            if (invoices.length === 0 || isBusy) return;
+            isBusy = true;
+            btnMerge.disabled = true;
+            manualDownloadBox.classList.add('hidden');
+            progressBox.classList.remove('hidden');
+
+            try {
+                const mergedPdf = await PDFLib.PDFDocument.create();
+                progressLabel.textContent = 'Generando portada e índice...';
+                progressPct.textContent = '5%';
+                progressBar.style.width = '5%';
+
+                await buildCoverAndIndex(mergedPdf);
+
+                for (let i = 0; i < invoices.length; i++) {
+                    const it = invoices[i];
+                    const pct = Math.round(10 + ((i + 1) / invoices.length) * 85);
+                    progressLabel.textContent = `Anexando factura ${i + 1} de ${invoices.length}...`;
+                    progressPct.textContent = `${pct}%`;
+                    progressBar.style.width = `${pct}%`;
+
+                    try {
+                        const buf = await it.file.arrayBuffer();
+                        const doc = await PDFLib.PDFDocument.load(buf);
+                        const pages = await mergedPdf.copyPages(doc, doc.getPageIndices());
+                        pages.forEach(p => mergedPdf.addPage(p));
+                    } catch (err) {
+                        console.error('Error al anexar:', it.fileName, err);
+                    }
+
+                    if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));
+                }
+
+                progressLabel.textContent = 'Guardando archivo final...';
+                progressPct.textContent = '98%';
+                progressBar.style.width = '98%';
+
+                const bytes = await mergedPdf.save();
+                const blob = new Blob([bytes], { type: 'application/pdf' });
+
+                if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+                currentBlobUrl = URL.createObjectURL(blob);
+
+                const filename = getOutputFilename();
+                manualDownloadLink.href = currentBlobUrl;
+                manualDownloadLink.download = filename;
+                manualDownloadBox.classList.remove('hidden');
+
+                // Intento de descarga automática
+                const a = document.createElement('a');
+                a.href = currentBlobUrl;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+
+                progressPct.textContent = '100%';
+                progressBar.style.width = '100%';
+                progressLabel.textContent = '¡Listo!';
+                showToast('PDF unido con índice detallado listo para descargar.', 'success');
+            } catch (e) {
+                console.error(e);
+                showToast('Ocurrió un error al unir los archivos PDF.', 'error');
+            } finally {
+                isBusy = false;
+                updateSummary();
+            }
+        }
+
+        // Eventos
+        dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-active'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+            if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+        });
+
+        btnSelectFiles.addEventListener('click', e => { e.stopPropagation(); fileInput.click(); });
+        btnSelectFolder.addEventListener('click', e => { e.stopPropagation(); folderInput.click(); });
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', e => { if (e.target.files.length) { handleFiles(e.target.files); fileInput.value = ''; } });
+        folderInput.addEventListener('change', e => { if (e.target.files.length) { handleFiles(e.target.files); folderInput.value = ''; } });
+
+        sortSelect.addEventListener('change', sortInvoices);
+        searchInput.addEventListener('input', renderTable);
+        btnClear.addEventListener('click', () => {
+            invoices = [];
+            manualDownloadBox.classList.add('hidden');
+            progressBox.classList.add('hidden');
+            renderTable();
+            showToast('Lista limpiada.', 'info');
+        });
+        btnMerge.addEventListener('click', mergeAndDownload);
+        btnCsv.addEventListener('click', exportCsv);
+    </script>
+</body>
+</html>
